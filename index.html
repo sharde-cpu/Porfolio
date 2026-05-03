@@ -1,0 +1,897 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sharde — Portfolio</title>
+  <link rel="preconnect" href="https://api.fontshare.com">
+  <link href="https://api.fontshare.com/v2/css?f[]=general-sans@500,600&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+  <script type="text/babel" src="tweaks-panel.jsx"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #050505;
+      --text: #f5f5f5;
+      --text-dim: #999;
+      --teal: #54B5A6;
+      --purple: #B78AF5;
+      --orange: #EA6D2D;
+      --pink: #E24F62;
+      --fs-hero: clamp(28px, 4vw, 48px);
+      --fs-section: clamp(22px, 2.5vw, 35px);
+      --fs-body: clamp(16px, 1.5vw, 28px);
+      --fs-nav: 18px;
+      --indent: clamp(24px, 6.5vw, 96px);
+      --page-pad: clamp(24px, 4.5vw, 64px);
+      --max-w: 1312px;
+      --section-pad: 120px;
+    }
+    html { scroll-behavior: smooth; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'General Sans', system-ui, sans-serif;
+      font-weight: 500;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+    ::selection { background: var(--teal); color: var(--bg); }
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-thumb { background: #333; border-radius: 2px; }
+
+    /* ── Reveal animations ── */
+    .reveal {
+      opacity: 0;
+      transform: translateY(24px);
+      transition: opacity 0.6s ease, transform 0.6s ease;
+    }
+    .reveal.visible { opacity: 1; transform: none; }
+
+    /* ── Case study overlay ── */
+    #case-overlay {
+      position: fixed; inset: 0;
+      background: var(--bg);
+      z-index: 100;
+      overflow-y: auto;
+      transform: translateY(100%);
+      transition: transform 0.5s cubic-bezier(0.16,1,0.3,1);
+    }
+    #case-overlay.open { transform: translateY(0); }
+  </style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+
+
+
+
+
+const { useState, useEffect, useRef, useContext, createContext } = React;
+
+const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
+  "rhythm": 1,
+  "pillChar": "filled",
+  "atmosphere": "void"
+} /*EDITMODE-END*/;
+
+const TweaksCtx = createContext({ rhythm: 1, pillChar: 'filled', atmosphere: 'void' });
+
+/* ═══════════════════════════════════════════
+   DESIGN TOKENS
+═══════════════════════════════════════════ */
+const C = {
+  bg: '#050505', text: '#f5f5f5', dim: '#888',
+  teal: '#54B5A6', purple: '#B78AF5',
+  orange: '#EA6D2D', pink: '#E24F62'
+};
+
+/* ═══════════════════════════════════════════
+   CURSOR ICON — exact web_traffic.svg path
+   Used inside all pill tags (Figma faithful)
+═══════════════════════════════════════════ */
+function CursorIcon({ size = '0.9em' }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 67.5 63.75" fill="none"
+    style={{ flexShrink: 0, display: 'block' }}>
+      <path d="M 0 33.75 L 0 26.25 L 11.25 26.25 L 11.25 33.75 L 0 33.75 Z M 12.75 54.562 L 7.5 49.125 L 15.375 41.25 L 20.813 46.5 L 12.75 54.562 Z M 15.375 18.75 L 7.5 10.875 L 12.75 5.438 L 20.813 13.5 L 15.375 18.75 Z M 60 63.75 L 42.188 45.937 L 37.5 60 L 26.25 22.5 L 63.75 33.75 L 49.875 38.625 L 67.5 56.25 L 60 63.75 Z M 30 11.25 L 30 0 L 37.5 0 L 37.5 11.25 L 30 11.25 Z M 52.125 18.75 L 46.688 13.5 L 54.75 5.438 L 60 10.688 L 52.125 18.75 Z"
+      fill="rgb(28,27,31)" fillRule="nonzero" />
+    </svg>);
+
+}
+
+/* ═══════════════════════════════════════════
+   PILL COMPONENT — coloured text pills
+   Figma: colored bg, text left, cursor icon right
+   All pills are nav links (smooth scroll)
+═══════════════════════════════════════════ */
+function Pill({ color = C.teal, children, onClick, small }) {
+  const [hov, setHov] = useState(false);
+  const { pillChar } = useContext(TweaksCtx);
+  const fs = small ? 'clamp(13px,1.5vw,18px)' : 'var(--fs-hero)';
+
+  // INK mode — coloured underlined text, no pill chrome
+  if (pillChar === 'ink' && !small) {
+    return (
+      <span onClick={onClick}
+      onMouseEnter={() => setHov(true)} onMouseLeave={() => setHov(false)}
+      style={{
+        color, cursor: onClick ? 'pointer' : 'default',
+        textDecoration: 'underline', textDecorationColor: color,
+        textUnderlineOffset: '3px',
+        opacity: hov ? 0.7 : 1, transition: 'opacity 0.18s', fontWeight: 500
+      }}>{children}</span>);
+
+  }
+
+  const isGhost = pillChar === 'ghost' && !small;
+  return (
+    <span onClick={onClick}
+    onMouseEnter={() => setHov(true)} onMouseLeave={() => setHov(false)}
+    style={{
+      display: 'inline-flex', alignItems: 'center', gap: '0.3em',
+      background: isGhost ? 'transparent' : color,
+      border: isGhost ? `1.5px solid ${color}` : 'none',
+      borderRadius: '999px',
+      padding: small ? '0.28em 0.7em' : '0.28em 0.7em',
+      fontSize: fs, lineHeight: 1.2, fontWeight: 500,
+      verticalAlign: 'middle', position: 'relative', top: '-0.04em',
+      cursor: onClick ? 'pointer' : 'default', whiteSpace: 'nowrap',
+      color: isGhost ? color : C.bg,
+      opacity: hov ? 0.82 : 1,
+      transform: hov ? 'scale(0.97)' : 'scale(1)',
+      transition: 'opacity 0.18s ease, transform 0.18s ease'
+    }}>
+      <span>{children}</span>
+      <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+        width: small ? '1.4em' : '1.4em', height: small ? '1.4em' : '1.4em', flexShrink: 0 }}>
+        <CursorIcon size={small ? '0.75em' : '0.72em'} />
+      </span>
+    </span>);
+
+}
+
+/* Inline hero pill — pure text highlight, zero layout impact.
+   standalone=true: inline-flex for flex-row use (consistent height).
+   standalone=false (default): display:inline for mid-sentence flow. */
+function HeroPill({ color, children, onClick, standalone }) {
+  const [hov, setHov] = React.useState(false);
+  const { pillChar } = useContext(TweaksCtx);
+
+  if (pillChar === 'ink') {
+    return (
+      <span onClick={onClick}
+        onMouseEnter={() => setHov(true)} onMouseLeave={() => setHov(false)}
+        style={{
+          color, cursor: 'pointer',
+          textDecoration: 'underline', textDecorationColor: color,
+          textUnderlineOffset: '3px',
+          opacity: hov ? 0.7 : 1, transition: 'opacity 0.18s',
+        }}>{children}</span>
+    );
+  }
+
+  const isGhost = pillChar === 'ghost';
+  const iconEl = (
+    <svg width="0.75em" height="0.75em" viewBox="0 0 67.5 63.75" fill="none"
+      style={{ display: 'block', flexShrink: 0 }}>
+      <path d="M 0 33.75 L 0 26.25 L 11.25 26.25 L 11.25 33.75 L 0 33.75 Z M 12.75 54.562 L 7.5 49.125 L 15.375 41.25 L 20.813 46.5 L 12.75 54.562 Z M 15.375 18.75 L 7.5 10.875 L 12.75 5.438 L 20.813 13.5 L 15.375 18.75 Z M 60 63.75 L 42.188 45.937 L 37.5 60 L 26.25 22.5 L 63.75 33.75 L 49.875 38.625 L 67.5 56.25 L 60 63.75 Z M 30 11.25 L 30 0 L 37.5 0 L 37.5 11.25 L 30 11.25 Z M 52.125 18.75 L 46.688 13.5 L 54.75 5.438 L 60 10.688 L 52.125 18.75 Z"
+        fill="rgb(28,27,31)" fillRule="nonzero" />
+    </svg>
+  );
+
+  return (
+    <span onClick={onClick}
+      onMouseEnter={() => setHov(true)} onMouseLeave={() => setHov(false)}
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '0.3em',
+        background: isGhost ? 'transparent' : color,
+        border: isGhost ? ('1.5px solid ' + color) : 'none',
+        borderRadius: '999px',
+        padding: '0.28em 0.7em',
+        color: isGhost ? color : C.bg,
+        cursor: 'pointer',
+        whiteSpace: 'nowrap',
+        opacity: hov ? 0.75 : 1,
+        transition: 'opacity 0.18s ease',
+        fontWeight: 500,
+        fontSize: standalone ? 'var(--fs-hero)' : 'inherit',
+        lineHeight: 1.2,
+        verticalAlign: 'middle',
+        position: 'relative',
+        top: standalone ? undefined : '-0.05em',
+        boxDecorationBreak: 'clone',
+        WebkitBoxDecorationBreak: 'clone',
+      }}>
+      <span>{children}</span>
+      {iconEl}
+    </span>
+  );
+}
+
+/* Pink logo pill — Figma "Property 1=Default"
+   SZ logo left, cursor icon right, no text, pink bg */
+function PinkLogoPill({ onClick }) {
+  const [hov, setHov] = useState(false);
+  return (
+    <span
+      onClick={onClick}
+      onMouseEnter={() => setHov(true)}
+      onMouseLeave={() => setHov(false)}
+      style={{
+        display: 'inline-flex', alignItems: 'center',
+        background: C.pink,
+        borderRadius: '100px',
+        padding: '0.1em 0.2em 0.1em 0.14em',
+        verticalAlign: 'middle',
+        position: 'relative',
+        top: '-0.04em',
+        cursor: 'pointer',
+        gap: '0.12em',
+        opacity: hov ? 0.82 : 1,
+        transform: hov ? 'scale(0.97)' : 'scale(1)',
+        transition: 'opacity 0.18s ease, transform 0.18s ease'
+      }}>
+      {/* SZ logo */}
+      <div style={{ width: '3.1em', height: '1.3em', background: 'url(assets/images/logo-cropped.png) center / contain no-repeat', flexShrink: 0 }} />
+      {/* Cursor icon */}
+      <span style={{
+        display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+        width: '1.3em', height: '1.3em', flexShrink: 0
+      }}>
+        <CursorIcon size="0.68em" />
+      </span>
+    </span>);
+
+}
+
+/* Outline pill (footer/nav style) */
+function PillOutline({ children, href, onClick, target }) {
+  const [hov, setHov] = useState(false);
+  const style = {
+    display: 'inline-flex', alignItems: 'center', gap: 8,
+    border: `1.5px solid ${C.text}`,
+    borderRadius: 100,
+    padding: '14px 28px',
+    fontSize: 'clamp(14px,1.3vw,18px)',
+    color: hov ? C.bg : C.text,
+    background: hov ? C.text : 'transparent',
+    cursor: 'pointer',
+    transition: 'all 0.2s ease',
+    textDecoration: 'none',
+    fontWeight: 500,
+    whiteSpace: 'nowrap'
+  };
+  const props = {
+    style,
+    onMouseEnter: () => setHov(true),
+    onMouseLeave: () => setHov(false),
+    onClick
+  };
+  return href ?
+  <a href={href} target="_blank" rel="noopener noreferrer" {...props}>{children}</a> :
+  <button {...props}>{children}</button>;
+}
+
+/* ═══════════════════════════════════════════
+   USE REVEAL HOOK
+═══════════════════════════════════════════ */
+function useReveal() {
+  useEffect(() => {
+    const els = document.querySelectorAll('.reveal');
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((e) => {if (e.isIntersecting) {e.target.classList.add('visible');io.unobserve(e.target);}});
+    }, { threshold: 0.12 });
+    els.forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, []);
+}
+
+/* ═══════════════════════════════════════════
+   NAVBAR
+═══════════════════════════════════════════ */
+function Navbar({ onAbout, onWork }) {
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const fn = () => setScrolled(window.scrollY > 40);
+    window.addEventListener('scroll', fn);
+    return () => window.removeEventListener('scroll', fn);
+  }, []);
+
+  return (
+    <nav style={{
+      position: 'fixed', top: 0, left: 0, right: 0, zIndex: 50,
+      background: scrolled ? 'rgba(5,5,5,0.9)' : C.bg,
+      backdropFilter: scrolled ? 'blur(12px)' : 'none',
+      borderBottom: scrolled ? '1px solid rgba(245,245,245,0.06)' : 'none',
+      transition: 'all 0.3s ease',
+      padding: '0 var(--page-pad)'
+    }}>
+      <div style={{
+        maxWidth: 'calc(var(--max-w) + var(--indent))',
+        margin: '0 auto',
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+        height: 72
+      }}>
+        <a href="#" style={{ display: 'flex', alignItems: 'center' }}>
+          <div style={{ width: 65, height: 43, background: 'url(assets/images/logo-cropped.png) center / contain no-repeat', flexShrink: 0 }} />
+        </a>
+        <div style={{ display: 'flex', gap: 'clamp(20px,3vw,40px)' }}>
+          {[['Work', onWork], ['About me', onAbout]].map(([label, fn]) =>
+          <button key={label} onClick={fn} style={{
+            background: 'none', border: 'none', cursor: 'pointer',
+            color: C.text, fontSize: 'var(--fs-nav)', fontFamily: 'inherit',
+            fontWeight: 500, opacity: 0.85, transition: 'opacity 0.2s',
+            padding: '4px 0'
+          }}
+          onMouseEnter={(e) => e.target.style.opacity = 1}
+          onMouseLeave={(e) => e.target.style.opacity = 0.85}>
+              {label}
+            </button>
+          )}
+        </div>
+      </div>
+    </nav>);
+
+}
+
+/* ═══════════════════════════════════════════
+   SMOOTH SCROLL HELPER
+═══════════════════════════════════════════ */
+function scrollToId(id) {
+  const el = document.getElementById(id);
+  if (el) window.scrollTo({ top: el.offsetTop - 72, behavior: 'smooth' });
+}
+
+/* ═══════════════════════════════════════════
+   HERO SECTION — matches Figma "claude export" frame exactly
+   Block 1: plain intro paragraph (no pills)
+   Block 2: "my recent [work●]" / plain CTA lines / [installation●] [camera●] row
+═══════════════════════════════════════════ */
+function Hero({ onOpenProject }) {
+  const textStyle = {
+    fontSize: 'var(--fs-hero)',
+    fontWeight: 500,
+    lineHeight: 1.3,
+    color: C.text,
+  };
+
+  return (
+    <section id="hero" style={{
+      minHeight: '100svh',
+      padding: 'calc(72px + 80px) var(--page-pad) 80px',
+      display: 'flex', flexDirection: 'column', justifyContent: 'center'
+    }}>
+      <div style={{ maxWidth: 'calc(var(--max-w) + var(--indent))', margin: '0 auto', width: '100%' }}>
+        <div style={{ paddingLeft: 'var(--indent)' }}>
+
+          {/* ── Block 1: plain intro paragraph ── */}
+          <p className="reveal" style={{
+            ...textStyle,
+            maxWidth: 'clamp(620px, 70vw, 1000px)',
+            marginBottom: '1.2em',
+            transitionDelay: '0s'
+          }}>
+            Hi, I’m <span onClick={() => scrollToId('about')} onMouseEnter={e => e.currentTarget.style.opacity='0.6'} onMouseLeave={e => e.currentTarget.style.opacity='1'} style={{cursor:'pointer',transition:'opacity 0.18s'}}>Sharde</span> a designer with a background in interaction design, using storytelling and ideation to shape thoughtful, user-centred digital experiences.
+          </p>
+
+          {/* ── Block 2: CTA block ── */}
+          <div className="reveal" style={{ transitionDelay: '0.1s' }}>
+
+            {/* Row 1: "my recent [work pill]" */}
+            <p style={{ ...textStyle, marginBottom: '0' }}>
+              my recent{' '}
+              <HeroPill color={C.orange} onClick={() => scrollToId('work')}>work</HeroPill>
+            </p>
+
+            {/* Row 2: plain CTA copy */}
+            <p style={{ ...textStyle, marginBottom: '1.1em' }}>
+              explores interaction across digital and physical spaces<br />check them out!
+            </p>
+
+            {/* Row 3: project pills on their own line */}
+            <div style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: '0.5em',
+              alignItems: 'center'
+            }}>
+              <HeroPill color={C.purple} onClick={() => onOpenProject('cadbury')} standalone>interactive installation</HeroPill>
+              <HeroPill color={C.teal} onClick={() => onOpenProject('pinch')} standalone>web-based camera</HeroPill>
+            </div>
+
+          </div>
+        </div>
+      </div>
+    </section>);
+
+}
+/* ═══════════════════════════════════════════
+   WORK GALLERY
+   IMPROVEMENT: 2-col grid side by side (Figma
+   had them stacked full-width — this fixes it)
+   Hover: reveals project "theme" label
+═══════════════════════════════════════════ */
+const PROJECTS = [
+{
+  id: 'pinch',
+  title: 'The Power Of The Pinch',
+  theme: 'Empowering Skepticism',
+  tag: 'web-based camera',
+  tagColor: C.teal,
+  img: 'assets/images/project1-thumb.png',
+  overview: 'The Power Of The Pinch is a web based camera experience that uses the \'pinch\' touch gesture as a mechanism for revealing hidden context and information about vaccines. Its aim is to reveal misinformation as a source of hiding facts, and creating new narratives through distortion.',
+  process: 'To develop the campaign, I focused on ideation, wanting to consider the human-element around vaccination in order to develop a story to centre the campaign around.',
+  result: 'This experience is centred around a core insight: misinformation removes context but people trust distortion. This resulted in an experience that provides validation — users can rebuild trust through encountering the perceived misinformation and revealing the truth through the pinch mechanism.\n\nThis project was created as a submission of the D&AD New Blood awards.',
+  caseImg: 'assets/images/case1-img.jpg',
+  videoSrc: 'assets/videos/walkthrough.mp4',
+  videoPoster: 'assets/images/project1-thumb.png',
+},
+{
+  id: 'cadbury',
+  title: 'Cadbury More To Share',
+  theme: 'Building Connection',
+  tag: 'Interactive Installation',
+  tagColor: C.purple,
+  img: 'assets/images/project2-thumb.png',
+  overview: '\'More to share\' is an interactive installation at bus stops created by Cadbury. Sparked by the insight: the UK bus stops and shelters lack adequate accommodation for people carrying heavy loads. The idea is that users can hang their bags on a hook, when the weight using a digital screen simultaneously creates a moment of emotional recognition by encouraging users to share and receive uplifting messages from people carrying heavy loads.',
+  process: 'To develop the installation, I focused on thematic research and gathering data about the psychological effects of waiting under strain. This research was then used to develop iterations of user journey maps which allowed me to identify and focus on the emotional state of the user at each touch point.',
+  result: 'This project was created as a response to brief set by design studio Interstate. The presentation of this installation concept was a success with great feedback from Interstate. A key aspect of success within the idea was positioning the installation as more than a brand experience, but as an opportunity to create a moment of emotional connection/recognition that motivates interaction.',
+  caseImg: null,
+  processImgs: ['assets/images/cadbury-process-1.png', 'assets/images/cadbury-process-2.png'],
+  videoSrc: 'assets/videos/cadbury-walkthrough.mp4',
+  videoPoster: 'assets/images/project2-thumb.png',
+}];
+
+
+function WorkCard({ project, onClick }) {
+  const [hov, setHov] = useState(false);
+  return (
+    <div
+      className="reveal"
+      onClick={() => onClick(project)}
+      onMouseEnter={() => setHov(true)}
+      onMouseLeave={() => setHov(false)}
+      style={{ cursor: 'pointer' }}>
+      
+      {/* Thumbnail */}
+      <div style={{
+        position: 'relative', overflow: 'hidden',
+        borderRadius: 4,
+        aspectRatio: '16/10',
+        marginBottom: 20,
+        background: '#111'
+      }}>
+        <img src={project.img} alt={project.title} style={{
+          width: '100%', height: '100%', objectFit: 'cover',
+          display: 'block',
+          transform: hov ? 'scale(1.03)' : 'scale(1)',
+          transition: 'transform 0.6s cubic-bezier(0.16,1,0.3,1)'
+        }} />
+        {/* Hover overlay */}
+        <div style={{
+          position: 'absolute', inset: 0,
+          background: 'rgba(5,5,5,0.55)',
+          display: 'flex', alignItems: 'flex-end', padding: 24,
+          opacity: hov ? 1 : 0,
+          transition: 'opacity 0.3s ease'
+        }}>
+          <span style={{
+            display: 'inline-flex', alignItems: 'center', gap: 8,
+            fontSize: 'clamp(14px,1.5vw,20px)', color: C.text, fontWeight: 500
+          }}>
+            View case study <CursorIcon size="1em" />
+          </span>
+        </div>
+      </div>
+
+      {/* Title row */}
+      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+        <div>
+          <div style={{ fontSize: 'clamp(20px,2.5vw,35px)', fontWeight: 500, lineHeight: 1.2, marginBottom: 8 }}>
+            {project.title}
+          </div>
+          <div style={{ fontSize: 'clamp(13px,1.2vw,18px)', color: C.dim }}>
+            {project.theme}
+          </div>
+        </div>
+        <Pill color={project.tagColor} small>{project.tag}</Pill>
+      </div>
+    </div>);
+
+}
+
+function WorkGallery({ onProject }) {
+  return (
+    <section id="work" style={{ padding: 'var(--section-pad, 120px) var(--page-pad)' }}>
+      <div style={{ maxWidth: 'calc(var(--max-w) + var(--indent))', margin: '0 auto' }}>
+        <div style={{ paddingLeft: 'var(--indent)', marginBottom: 56 }}>
+          <div className="reveal" style={{ fontSize: 'var(--fs-section)', fontWeight: 600, opacity: 0.35, marginBottom: 8 }}>
+            Work
+          </div>
+        </div>
+        {/* 2-col grid — LAYOUT IMPROVEMENT over flat Figma stacking */}
+        <div style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 480px), 1fr))',
+          gap: 'clamp(32px, 4vw, 64px)',
+          paddingLeft: 'var(--indent)'
+        }}>
+          {PROJECTS.map((p) =>
+          <WorkCard key={p.id} project={p} onClick={onProject} />
+          )}
+        </div>
+      </div>
+    </section>);
+
+}
+
+/* ═══════════════════════════════════════════
+   ABOUT SECTION
+   Matches Figma layout: "About :" + photo pill
+   then bio text at body size
+═══════════════════════════════════════════ */
+function About() {
+  return (
+    <section id="about" style={{ padding: 'var(--section-pad, 120px) var(--page-pad)' }}>
+      <div style={{ maxWidth: 'calc(var(--max-w) + var(--indent))', margin: '0 auto' }}>
+        <div style={{ paddingLeft: 'var(--indent)' }}>
+
+          {/* "About : [portrait pill]" — Figma faithful:
+                     pill = portrait image as background, white border, no text */}
+          <div className="reveal" style={{
+            fontSize: 'var(--fs-hero)', lineHeight: 1.35, marginBottom: '0.6em',
+            display: 'flex', alignItems: 'center', gap: '0.4em', flexWrap: 'wrap'
+          }}>
+            <span>About :</span>
+            <span style={{
+              display: 'inline-block',
+              width: 'clamp(120px, 12vw, 200px)',
+              height: 'clamp(64px, 6.5vw, 104px)',
+              borderRadius: '100px',
+              background: `url(assets/images/case2-img.png) center / cover no-repeat`,
+              border: '2.5px solid rgb(245,245,245)',
+              verticalAlign: 'middle',
+              position: 'relative',
+              top: '-0.03em',
+              flexShrink: 0
+            }} />
+          </div>
+
+          {/* Bio copy — matches Figma text */}
+          {[
+          "I'm a recent UX design graduate from Norwich University of the Arts.",
+          "I'm confident in using Figma, Framer and the Adobe Creative Suite for wire-framing, designing and prototyping.",
+          "When I'm not designing, I enjoy reading Substack articles or attempting to write my own."].
+          map((line, i) =>
+          <p key={i} className="reveal" style={{
+            fontSize: 'var(--fs-body)', lineHeight: 1.6,
+            color: i === 0 ? C.text : 'rgba(245,245,245,0.75)',
+            marginBottom: '0.6em',
+            transitionDelay: `${i * 0.08}s`
+          }}>{line}</p>
+          )}
+
+          <div className="reveal" style={{ marginTop: '1.5em', fontSize: 'var(--fs-section)', lineHeight: 1.4, marginBottom: '0.5em', transitionDelay: '0.24s' }}>
+            What draws me to UX is the challenge.
+          </div>
+          {[
+          "I like taking creative risks within the user journey, and I resonate with design that is both provocative, abstract, and functional, whilst still telling the story of the user journey."].
+          map((line, i) =>
+          <p key={i} className="reveal" style={{
+            fontSize: 'var(--fs-body)', lineHeight: 1.6,
+            color: 'rgba(245,245,245,0.75)',
+            transitionDelay: `${0.32 + i * 0.08}s`
+          }}>{line}</p>
+          )}
+        </div>
+      </div>
+    </section>);
+
+}
+
+/* ═══════════════════════════════════════════
+   CASE STUDY OVERLAY
+   IMPROVEMENT: sticky sidebar nav on desktop
+   (Overview / Process / Result jump links)
+   Matches Figma section labels + body text
+═══════════════════════════════════════════ */
+function CaseStudy({ project, onClose }) {
+  const sections = ['Overview', 'Process', 'Result'];
+  const [active, setActive] = useState('Overview');
+  const refs = { Overview: useRef(), Process: useRef(), Result: useRef() };
+
+  useEffect(() => {
+    const el = document.getElementById('case-overlay');
+    if (!el) return;
+    requestAnimationFrame(() => el.classList.add('open'));
+    return () => el.classList.remove('open');
+  }, [project]);
+
+  useEffect(() => {
+    const el = document.getElementById('case-overlay');
+    if (!el) return;
+    const fn = () => {
+      const offsets = sections.map((s) => ({
+        id: s,
+        top: refs[s].current ? refs[s].current.getBoundingClientRect().top : 999
+      }));
+      const visible = offsets.filter((o) => o.top < 200);
+      if (visible.length) setActive(visible[visible.length - 1].id);
+    };
+    el.addEventListener('scroll', fn);
+    return () => el.removeEventListener('scroll', fn);
+  }, [project]);
+
+  if (!project) return null;
+
+  const scrollTo = (id) => {
+    const el = refs[id].current;
+    const overlay = document.getElementById('case-overlay');
+    if (el && overlay) {
+      overlay.scrollTop = el.offsetTop - 100;
+    }
+  };
+
+  return (
+    <div id="case-overlay">
+      {/* Sticky top bar */}
+      <div style={{
+        position: 'sticky', top: 0, zIndex: 10,
+        background: 'rgba(5,5,5,0.92)', backdropFilter: 'blur(12px)',
+        borderBottom: '1px solid rgba(245,245,245,0.07)',
+        padding: '0 var(--page-pad)'
+      }}>
+        <div style={{
+          maxWidth: 'calc(var(--max-w) + var(--indent))',
+          margin: '0 auto',
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+          height: 64
+        }}>
+          <button onClick={onClose} style={{
+            background: 'none', border: 'none', cursor: 'pointer',
+            color: C.text, display: 'flex', alignItems: 'center', gap: 8,
+            fontSize: 16, fontFamily: 'inherit', fontWeight: 500, opacity: 0.7,
+            transition: 'opacity 0.2s'
+          }}
+          onMouseEnter={(e) => e.currentTarget.style.opacity = 1}
+          onMouseLeave={(e) => e.currentTarget.style.opacity = 0.7}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+              <line x1="19" y1="12" x2="5" y2="12" /><polyline points="12 19 5 12 12 5" />
+            </svg>
+            Back to work
+          </button>
+          {/* Section nav — desktop only */}
+          <div style={{ display: 'flex', gap: 28 }}>
+            {sections.map((s) =>
+            <button key={s} onClick={() => scrollTo(s)} style={{
+              background: 'none', border: 'none', cursor: 'pointer',
+              fontFamily: 'inherit', fontWeight: 500, fontSize: 16,
+              color: active === s ? C.text : 'rgba(245,245,245,0.35)',
+              transition: 'color 0.2s', padding: '4px 0',
+              borderBottom: active === s ? `2px solid ${project.tagColor}` : '2px solid transparent'
+            }}>{s}</button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Content */}
+      <div style={{ padding: '80px var(--page-pad) 120px', maxWidth: 'calc(var(--max-w) + var(--indent))', margin: '0 auto' }}>
+        <div style={{ paddingLeft: 'var(--indent)' }}>
+
+          {/* Project title + tag */}
+          <div style={{ marginBottom: 64 }}>
+            <div style={{ marginBottom: 16 }}>
+              <Pill color={project.tagColor} small>{project.tag}</Pill>
+            </div>
+            <h1 style={{ fontSize: 'clamp(32px,5vw,72px)', fontWeight: 500, lineHeight: 1.1, marginBottom: 8 }}>
+              {project.title}
+            </h1>
+            <div style={{ fontSize: 'var(--fs-body)', color: C.dim }}>{project.theme}</div>
+          </div>
+
+          {/* Hero image */}
+          <div style={{ marginBottom: 80, borderRadius: 4, overflow: 'hidden', aspectRatio: '16/9', background: '#111' }}>
+            <img src={project.img} alt={project.title} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+          </div>
+
+          {/* Two-col layout on desktop: body left, sticky nav already in header */}
+          {sections.map((s, i) =>
+          <div key={s} ref={refs[s]} style={{ marginBottom: 80 }}>
+              <div style={{
+              fontSize: 'var(--fs-section)', fontWeight: 600,
+              marginBottom: 24,
+              display: 'flex', alignItems: 'center', gap: 12
+            }}>
+                <span>{s} :</span>
+              </div>
+              <div style={{
+              fontSize: 'var(--fs-body)', lineHeight: 1.75,
+              color: 'rgba(245,245,245,0.8)',
+              maxWidth: '72ch',
+              whiteSpace: 'pre-line'
+            }}>
+                {project[s.toLowerCase()]}
+                {s === 'Process' &&
+              <div style={{ marginTop: 12 }}>
+                    <a href="#" style={{ color: project.tagColor, textDecoration: 'underline', fontSize: 'inherit' }}>
+                      View Figjam board ↗
+                    </a>
+                  </div>
+              }
+              </div>
+              {/* Walkthrough video — shown in Result section for any project with videoSrc */}
+              {s === 'Result' && project.videoSrc && (
+                <div style={{ marginTop: 64, marginBottom: 16 }}>
+                  <p style={{
+                    fontSize: 'var(--fs-body)', lineHeight: 1.75,
+                    color: 'rgba(245,245,245,0.8)', marginBottom: 32,
+                  }}>
+                    {project.id === 'cadbury'
+                      ? 'Watch the installation walkthrough below:'
+                      : 'Watch the campaign walkthrough below:'}
+                  </p>
+                  <div style={{
+                    maxWidth: 460,
+                    width: '100%',
+                    aspectRatio: '9/16',
+                    borderRadius: 12,
+                    overflow: 'hidden',
+                    background: '#111',
+                    position: 'relative',
+                    margin: '0 auto',
+                  }}>
+                    <video
+                      src={project.videoSrc}
+                      poster={project.videoPoster || project.img}
+                      controls
+                      playsInline
+                      style={{
+                        position: 'absolute',
+                        inset: 0,
+                        width: '100%',
+                        height: '100%',
+                        objectFit: 'cover',
+                        objectPosition: '50% 45%',
+                        display: 'block',
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+              {s === 'Process' && project.caseImg &&
+            <div style={{ marginTop: 48, borderRadius: 4, overflow: 'hidden', background: '#111', aspectRatio: '4/3' }}>
+                  <img src={project.caseImg} alt="Case study visual"
+              style={{ width: '100%', height: '100%', display: 'block', objectFit: "contain" }} />
+                </div>
+            }
+              {s === 'Process' && project.processImgs && (
+                <div style={{
+                  marginTop: 48,
+                  display: 'grid',
+                  gridTemplateColumns: '1fr 1fr',
+                  gap: 16,
+                  alignItems: 'start',
+                }}>
+                  <div style={{ borderRadius: 4, overflow: 'hidden', aspectRatio: '3/4' }}>
+                    <img src={project.processImgs[0]} alt="Process visual 1"
+                      style={{ width: '100%', height: '100%', display: 'block', objectFit: 'contain' }} />
+                  </div>
+                  <div style={{ borderRadius: 4, overflow: 'hidden', aspectRatio: '3/4' }}>
+                    <img src={project.processImgs[1]} alt="Process visual 2"
+                      style={{ width: '100%', height: '100%', display: 'block', objectFit: 'contain' }} />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>);
+
+}
+
+/* ═══════════════════════════════════════════
+   FOOTER
+═══════════════════════════════════════════ */
+function Footer() {
+  return (
+    <footer style={{
+      padding: '80px var(--page-pad)',
+      borderTop: '1px solid rgba(245,245,245,0.07)'
+    }}>
+      <div style={{ maxWidth: 'calc(var(--max-w) + var(--indent))', margin: '0 auto', paddingLeft: 'var(--indent)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 24 }}>
+          <div style={{ width: 85, height: 56, background: 'url(assets/images/logo-cropped.png) center / contain no-repeat', opacity: 0.65, flexShrink: 0 }} />
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+            <PillOutline href="mailto:shardezgh@gmail.com">contact: shardezgh@gmail.com</PillOutline>
+            <PillOutline href="https://www.linkedin.com/in/shard%C3%A9-zigah/">LinkedIn</PillOutline>
+          </div>
+        </div>
+      </div>
+    </footer>);
+
+}
+
+/* ═══════════════════════════════════════════
+   APP
+═══════════════════════════════════════════ */
+function App() {
+  const [activeProject, setActiveProject] = useState(null);
+  const [t, setTweak] = useTweaks(TWEAK_DEFAULTS);
+  useReveal();
+
+  // Apply atmosphere (bg tint + text warmth) as CSS vars
+  useEffect(() => {
+    const bgMap = { void: '#050505', warm: '#0e0b08', cool: '#07080f' };
+    const textMap = { void: '#f5f5f5', warm: '#f5f0ea', cool: '#edf0f5' };
+    document.documentElement.style.setProperty('--bg', bgMap[t.atmosphere] || bgMap.void);
+    document.documentElement.style.setProperty('--text', textMap[t.atmosphere] || textMap.void);
+    document.body.style.background = bgMap[t.atmosphere] || bgMap.void;
+  }, [t.atmosphere]);
+
+  // Apply rhythm: scale hero font + section spacing
+  useEffect(() => {
+    const r = t.rhythm;
+    document.documentElement.style.setProperty('--fs-hero', `clamp(${(28 * r).toFixed(1)}px, ${(4 * r).toFixed(2)}vw, ${(48 * r).toFixed(1)}px)`);
+    document.documentElement.style.setProperty('--section-pad', `${Math.round(120 * r)}px`);
+  }, [t.rhythm]);
+
+  const scrollTo = (id) => {
+    const el = document.getElementById(id);
+    if (el) window.scrollTo({ top: el.offsetTop - 60, behavior: 'smooth' });
+  };
+
+  const openProject = (p) => {
+    const project = typeof p === 'string' ? PROJECTS.find((x) => x.id === p) : p;
+    if (!project) return;
+    setActiveProject(project);
+    document.body.style.overflow = 'hidden';
+  };
+  const closeProject = () => {
+    const el = document.getElementById('case-overlay');
+    if (el) {
+      el.classList.remove('open');
+      setTimeout(() => {setActiveProject(null);document.body.style.overflow = '';}, 500);
+    }
+  };
+
+  return (
+    <TweaksCtx.Provider value={t}>
+      <Navbar onWork={() => scrollTo('work')} onAbout={() => scrollTo('about')} />
+      <main>
+        <Hero onOpenProject={openProject} />
+        <WorkGallery onProject={openProject} />
+        <About />
+      </main>
+      <Footer />
+      {activeProject && <CaseStudy project={activeProject} onClose={closeProject} />}
+      <TweaksPanel>
+        <TweakSection label="Rhythm" />
+        <TweakSlider label="Spacing + type scale" value={t.rhythm} min={0.72} max={1.42} step={0.01}
+        onChange={(v) => setTweak('rhythm', v)} />
+        <TweakSection label="Pill character" />
+        <TweakRadio label="Style" value={t.pillChar}
+        options={['filled', 'ghost', 'ink']}
+        onChange={(v) => setTweak('pillChar', v)} />
+        <TweakSection label="Atmosphere" />
+        <TweakRadio label="Tint" value={t.atmosphere}
+        options={['void', 'warm', 'cool']}
+        onChange={(v) => setTweak('atmosphere', v)} />
+      </TweaksPanel>
+    </TweaksCtx.Provider>);
+
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
